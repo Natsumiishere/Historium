@@ -50,6 +50,12 @@ export const HISTORIUM_STRINGS: Record<string, { fa: string; en: string }> = {
   factLanguage: { fa: "زبان", en: "Language" },
   factPopulation: { fa: "جمعیت", en: "Population" },
   factAge: { fa: "قدمت این کشور", en: "Age of this country" },
+  gsPlaceholder: { fa: "جست‌وجوی کشور یا شخصیت…", en: "Search a country or a figure…" },
+  gsLabel: { fa: "جست‌وجوی کشور یا شخصیت", en: "Search for a country or a figure" },
+  gsCountries: { fa: "کشورها", en: "Countries" },
+  gsFigures: { fa: "شخصیت‌ها", en: "Figures" },
+  gsNoResults: { fa: "نتیجه‌ای پیدا نشد. نام را به فارسی یا انگلیسی بنویسید.", en: "No results found. Try the name in Persian or English." },
+
   toc: { fa: "فهرست مطالب", en: "Contents" },
   overviewTitle: { fa: "معرفی", en: "Overview" },
   timelineTitle: { fa: "خط زمانی", en: "Timeline" },

@@ -177,7 +177,7 @@ export function initHistoriumApp(): void {
     const other = lang === 'fa' ? 'en' : 'fa';
     headerContainer.innerHTML =
       '<a class="logo" href="#/">Historium</a>' +
-      '<nav class="main-nav" aria-label="Historium">' + nav + '</nav>' +
+      '<nav class="main-nav" aria-label="Historium">' + nav + '</nav>' + searchBoxHTML('site', false) +
       '<button type="button" class="lang-btn" id="lang-btn" lang="' + other + '" aria-label="' + esc(t('langSwitchLabel')) + '">' + esc(t('langSwitch')) + '</button>';
     footerContainer.innerHTML =
       '<p>' + esc(t('footerText')) + '</p>' +
@@ -249,7 +249,7 @@ export function initHistoriumApp(): void {
         '<h3>' + esc(t(e[2])) + '</h3><p>' + esc(t(e[3])) + '</p></a>';
     }).join('');
 
-    let html = hero + '<div class="page">' +
+    let html = hero + '<div class="page"><div class="home-search">' + searchBoxHTML('home', true) + '</div>' +
       sectionTitle(t('introTitle')) + '<p class="lead">' + esc(t('intro')) + '</p>' +
       '<div class="entry-grid" style="margin-top:2rem">' + entries + '</div>';
 
@@ -400,7 +400,11 @@ export function initHistoriumApp(): void {
       if (usedCountries.indexOf(f.country) < 0) usedCountries.push(f.country);
       if (usedFields.indexOf(f.field) < 0) usedFields.push(f.field);
     });
-    usedCountries.sort();
+    usedCountries.sort(function (a, b) {
+      const ca = findCountry(a), cb = findCountry(b);
+      const na = ca ? L(ca.name) : a, nb = cb ? L(cb.name) : b;
+      return na.localeCompare(nb, lang === 'fa' ? 'fa' : 'en');
+    });
     const cOpts = '<option value="">' + esc(t('all')) + '</option>' + usedCountries.map(function (id) {
       const c = findCountry(id);
       return '<option value="' + esc(id) + '"' + (figFilter.country === id ? ' selected' : '') + '>' + esc(c ? L(c.name) : id) + '</option>';
@@ -419,10 +423,12 @@ export function initHistoriumApp(): void {
   function viewFigure(f: Figure): string {
     const c = findCountry(f.country), era = eraOf(f);
     const end = f.died == null ? new Date().getFullYear() : f.died;
+    const lifeSpan = end - f.born;
+    const minOverlap = Math.min(20, Math.max(5, Math.floor(lifeSpan / 2)));
     const near = D.figures.filter(function (o) { return o !== f; }).map(function (o) {
       const oEnd = o.died == null ? new Date().getFullYear() : o.died;
       return { f: o, overlap: Math.min(end, oEnd) - Math.max(f.born, o.born) };
-    }).filter(function (x) { return x.overlap >= 20; })
+    }).filter(function (x) { return x.overlap >= minOverlap; })
       .sort(function (a, b) { return b.overlap - a.overlap; }).slice(0, 4);
 
     let html = '<div class="page"><p class="crumb"><a href="#/figures">' + esc(t('backToFigures')) + '</a></p>' +
@@ -536,6 +542,203 @@ export function initHistoriumApp(): void {
     progressEl.style.transform = 'scaleX(' + Math.min(1, Math.max(0, r)) + ')';
   }
 
+
+  /* ---------- search (countries and figures) ---------- */
+  const COUNTRY_ALIASES: Record<string, string[]> = {
+    'united-states': ['usa', 'us', 'u s a', 'america', 'united states of america', 'آمریکا', 'امریکا', 'ایالات متحده'],
+    'united-kingdom': ['uk', 'u k', 'britain', 'great britain', 'england', 'انگلیس', 'انگلستان', 'بریتانیای کبیر'],
+    'iran': ['persia', 'پرشیا', 'پارس'],
+    'netherlands': ['holland', 'هلند'],
+    'czech-republic': ['czechia', 'چک', 'چکسلواکی'],
+    'united-arab-emirates': ['uae', 'emirates', 'امارات'],
+    'south-korea': ['korea', 'republic of korea', 'کره'],
+    'north-korea': ['korea', 'dprk', 'کره'],
+    'russia': ['soviet union', 'ussr', 'شوروی', 'روس'],
+    'turkey': ['turkiye', 'ottoman', 'ترکیه', 'عثمانی'],
+    'myanmar': ['burma', 'برمه'],
+    'cote-divoire': ['ivory coast', 'ساحل عاج'],
+    'eswatini': ['swaziland', 'سوازیلند'],
+    'cabo-verde': ['cape verde', 'کیپ ورد'],
+    'timor-leste': ['east timor', 'تیمور شرقی'],
+    'democratic-republic-of-the-congo': ['drc', 'dr congo', 'congo kinshasa', 'کنگو'],
+    'republic-of-the-congo': ['congo brazzaville', 'کنگو'],
+    'vatican-city': ['vatican', 'holy see', 'واتیکان'],
+    'bosnia-and-herzegovina': ['bosnia', 'بوسنی'],
+    'north-macedonia': ['macedonia', 'مقدونیه'],
+    'china': ['prc', 'چین'],
+    'germany': ['deutschland', 'المان'],
+    'greece': ['hellas'],
+    'italy': ['italia'],
+    'japan': ['nippon', 'nihon'],
+    'saudi-arabia': ['ksa', 'عربستان'],
+    'new-zealand': ['nz', 'zealand'],
+    'brazil': ['brasil'],
+    'spain': ['espana']
+  };
+
+  function sNorm(s: string): string {
+    return norm(String(s || ''))
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/\u0131/g, 'i').replace(/\u00f8/g, 'o').replace(/\u0142/g, 'l').replace(/\u0111/g, 'd').replace(/\u00df/g, 'ss').replace(/\u00e6/g, 'ae').replace(/\u0153/g, 'oe')
+      .replace(/[\u0622\u0623\u0625]/g, '\u0627')
+      .replace(/\u0629/g, '\u0647')
+      .replace(/[\u200c\u200d]/g, ' ')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  }
+
+  interface SearchItem { type: 'c' | 'f'; id: string; texts: string[]; weight: number; }
+  let searchIndex: SearchItem[] | null = null;
+
+  function buildSearchIndex(): SearchItem[] {
+    const items: SearchItem[] = [];
+    D.countries.forEach(function (c) {
+      const texts = [sNorm(c.name.fa), sNorm(c.name.en)].concat((COUNTRY_ALIASES[c.id] || []).map(sNorm));
+      items.push({ type: 'c', id: c.id, texts: texts, weight: 3 });
+    });
+    D.figures.forEach(function (f) {
+      items.push({ type: 'f', id: f.id, texts: [sNorm(f.name.fa), sNorm(f.name.en)], weight: 0 });
+    });
+    return items;
+  }
+
+  function scoreText(text: string, tokens: string[], compactQ: string): number {
+    if (!text) return 0;
+    const words = text.split(' ');
+    let total = 0;
+    let ok = true;
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      let best = 0;
+      if (text === tok) best = 100;
+      else if (text.indexOf(tok) === 0) best = 80;
+      else if (words.some(function (w) { return w.indexOf(tok) === 0; })) best = 60;
+      else if (text.indexOf(tok) !== -1) best = 40;
+      if (!best) { ok = false; break; }
+      total += best;
+    }
+    if (ok) return total / tokens.length;
+    const compactT = text.replace(/ /g, '');
+    if (compactQ.length >= 2 && compactT.indexOf(compactQ) !== -1) return 35;
+    return 0;
+  }
+
+  function runSearch(q: string): { countries: Country[]; figures: Figure[] } {
+    const nq = sNorm(q);
+    const out = { countries: [] as Country[], figures: [] as Figure[] };
+    if (!nq) return out;
+    if (!searchIndex) searchIndex = buildSearchIndex();
+    const tokens = nq.split(' ').filter(Boolean);
+    const compactQ = nq.replace(/ /g, '');
+    const scored: { it: SearchItem; sc: number }[] = [];
+    searchIndex.forEach(function (it) {
+      let best = 0;
+      it.texts.forEach(function (tx, i) {
+        let sc = scoreText(tx, tokens, compactQ);
+        if (sc > 0) { sc -= i >= 2 ? 5 : 0; sc -= tx.length * 0.01; if (sc > best) best = sc; }
+      });
+      if (best > 0) scored.push({ it: it, sc: best + it.weight });
+    });
+    scored.sort(function (a, b) { return b.sc - a.sc; });
+    scored.forEach(function (x) {
+      if (x.it.type === 'c') {
+        const c = findCountry(x.it.id);
+        if (c && out.countries.length < 5) out.countries.push(c);
+      } else {
+        const f = findFigure(x.it.id);
+        if (f && out.figures.length < 6) out.figures.push(f);
+      }
+    });
+    return out;
+  }
+
+  function searchBoxHTML(prefix: string, big: boolean): string {
+    return '<div class="search-box' + (big ? ' search-big' : '') + '" role="search">' +
+      '<label class="sr-only" for="' + prefix + '-q">' + esc(t('gsLabel')) + '</label>' +
+      '<input class="search-input" id="' + prefix + '-q" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" ' +
+        'role="combobox" aria-expanded="false" aria-controls="' + prefix + '-panel" aria-autocomplete="list" ' +
+        'placeholder="' + esc(t('gsPlaceholder')) + '">' +
+      '<div class="search-panel" id="' + prefix + '-panel" role="listbox" hidden></div></div>';
+  }
+
+  function searchPanelHTML(q: string, prefix: string): string {
+    const r = runSearch(q);
+    if (!r.countries.length && !r.figures.length) {
+      return '<div class="si-empty">' + esc(t('gsNoResults')) + '</div>';
+    }
+    let n = 0;
+    let html = '';
+    if (r.countries.length) {
+      html += '<div class="si-group" role="presentation">' + esc(t('gsCountries')) + '</div>';
+      r.countries.forEach(function (c) {
+        html += '<a class="search-item" role="option" aria-selected="false" id="' + prefix + '-opt-' + (n++) + '" href="#/country/' + esc(c.id) + '">' +
+          '<span class="si-flag">' + flagHTML(c, 'flag-mini') + '</span>' +
+          '<span class="si-main"><b>' + esc(L(c.name)) + '</b><small>' + esc(ageText(c)) + '</small></span></a>';
+      });
+    }
+    if (r.figures.length) {
+      html += '<div class="si-group" role="presentation">' + esc(t('gsFigures')) + '</div>';
+      r.figures.forEach(function (f) {
+        const fc = findCountry(f.country);
+        const nm = L(f.name);
+        html += '<a class="search-item" role="option" aria-selected="false" id="' + prefix + '-opt-' + (n++) + '" href="#/figure/' + esc(f.id) + '">' +
+          '<span class="si-av" aria-hidden="true">' + esc(nm.charAt(0)) + '</span>' +
+          '<span class="si-main"><b>' + esc(nm) + '</b><small>' + esc(lifespan(f)) + (fc ? ' · ' + esc(L(fc.name)) : '') + '</small></span></a>';
+      });
+    }
+    return html;
+  }
+
+  function closeSearchPanels(except?: Element | null) {
+    document.querySelectorAll('.search-panel').forEach(function (p) {
+      if (except && p === except) return;
+      (p as HTMLElement).hidden = true;
+      const inp = p.parentElement ? p.parentElement.querySelector('.search-input') : null;
+      if (inp) inp.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function openSearchPanel(inp: HTMLInputElement) {
+    const panel = inp.parentElement ? inp.parentElement.querySelector('.search-panel') as HTMLElement | null : null;
+    if (!panel) return;
+    const q = inp.value.trim();
+    if (!q) { panel.hidden = true; panel.innerHTML = ''; inp.setAttribute('aria-expanded', 'false'); return; }
+    closeSearchPanels(panel);
+    panel.innerHTML = searchPanelHTML(q, inp.id.replace(/-q$/, ''));
+    panel.hidden = false;
+    inp.setAttribute('aria-expanded', 'true');
+    inp.removeAttribute('aria-activedescendant');
+    const big = inp.closest('.search-big') as HTMLElement | null;
+    if (big && big.getBoundingClientRect().top > window.innerHeight * 0.4) big.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+
+  function moveSearchActive(inp: HTMLInputElement, dir: number) {
+    const panel = inp.parentElement ? inp.parentElement.querySelector('.search-panel') : null;
+    if (!panel) return;
+    const items = Array.prototype.slice.call(panel.querySelectorAll('.search-item')) as HTMLElement[];
+    if (!items.length) return;
+    let idx = items.findIndex(function (el) { return el.classList.contains('active'); });
+    items.forEach(function (el) { el.classList.remove('active'); el.setAttribute('aria-selected', 'false'); });
+    idx = idx === -1 ? (dir > 0 ? 0 : items.length - 1) : (idx + dir + items.length) % items.length;
+    items[idx].classList.add('active');
+    items[idx].setAttribute('aria-selected', 'true');
+    inp.setAttribute('aria-activedescendant', items[idx].id);
+    items[idx].scrollIntoView({ block: 'nearest' });
+  }
+
+  function chooseSearchResult(inp: HTMLInputElement) {
+    const panel = inp.parentElement ? inp.parentElement.querySelector('.search-panel') : null;
+    if (!panel) return;
+    const el = (panel.querySelector('.search-item.active') || panel.querySelector('.search-item')) as HTMLAnchorElement | null;
+    if (!el) return;
+    const target = el.getAttribute('href') || '';
+    inp.value = '';
+    closeSearchPanels();
+    inp.blur();
+    if (location.hash === target) route(false);
+    else location.hash = target;
+  }
+
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
     const target = e.target as HTMLElement | null;
@@ -593,6 +796,41 @@ export function initHistoriumApp(): void {
     if (noRes) {
       noRes.hidden = shown !== 0;
     }
+  });
+
+
+  document.addEventListener('input', function (e) {
+    const el = e.target as HTMLElement;
+    if (el && el.classList && el.classList.contains('search-input')) openSearchPanel(el as HTMLInputElement);
+  });
+  document.addEventListener('focusin', function (e) {
+    const el = e.target as HTMLElement;
+    if (el && el.classList && el.classList.contains('search-input')) {
+      const inp = el as HTMLInputElement;
+      if (inp.value.trim()) openSearchPanel(inp);
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    const el = e.target as HTMLElement;
+    if (!el || !el.classList || !el.classList.contains('search-input')) return;
+    const inp = el as HTMLInputElement;
+    if (e.key === 'ArrowDown') { e.preventDefault(); moveSearchActive(inp, 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); moveSearchActive(inp, -1); }
+    else if (e.key === 'Enter') { e.preventDefault(); chooseSearchResult(inp); }
+    else if (e.key === 'Escape') { closeSearchPanels(); }
+  });
+  document.addEventListener('click', function (e) {
+    const el = e.target as HTMLElement;
+    if (!el) return;
+    const item = el.closest ? el.closest('.search-item') : null;
+    if (item) {
+      const box = item.closest('.search-box');
+      const inp = box ? box.querySelector('.search-input') as HTMLInputElement | null : null;
+      if (inp) inp.value = '';
+      closeSearchPanels();
+      return;
+    }
+    if (!(el.closest && el.closest('.search-box'))) closeSearchPanels();
   });
 
   window.addEventListener('scroll', updateProgress, { passive: true });
